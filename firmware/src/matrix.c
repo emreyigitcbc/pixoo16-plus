@@ -103,10 +103,7 @@ static void sm16380_write_pixel_rgb(uint8_t r, uint8_t g, uint8_t b) {
     uint16_t pb = rgb_to_pwm16(b);
 
     GPIOA->BC = PIN_DCLK;
-    for (uint8_t bit = 0; bit < 16U; bit++) {
-        if (bit == 15U) {
-            GPIOB->BOP = PIN_LE; /* Latch on 16th bit */
-        }
+    for (uint8_t bit = 0; bit < 15U; bit++) {
         if (pr & 0x8000U) GPIOA->BOP = PIN_SDI_R; else GPIOA->BC = PIN_SDI_R;
         if (pg & 0x8000U) GPIOA->BOP = PIN_SDI_G; else GPIOA->BC = PIN_SDI_G;
         if (pb & 0x8000U) GPIOA->BOP = PIN_SDI_B; else GPIOA->BC = PIN_SDI_B;
@@ -117,7 +114,19 @@ static void sm16380_write_pixel_rgb(uint8_t r, uint8_t g, uint8_t b) {
         pb <<= 1;
         GPIOA->BC = PIN_DCLK;
     }
+
+    /* Final 16th bit with LE=1 (DATA_LATCH): guard against TIMER0 ISR */
+    uint32_t primask;
+    __asm volatile("mrs %0, primask\ncpsid i" : "=r"(primask) :: "memory");
+    GPIOB->BOP = PIN_LE;
+    if (pr & 0x8000U) GPIOA->BOP = PIN_SDI_R; else GPIOA->BC = PIN_SDI_R;
+    if (pg & 0x8000U) GPIOA->BOP = PIN_SDI_G; else GPIOA->BC = PIN_SDI_G;
+    if (pb & 0x8000U) GPIOA->BOP = PIN_SDI_B; else GPIOA->BC = PIN_SDI_B;
+    GPIOA->BOP = PIN_DCLK;
+    nop_delay();
+    GPIOA->BC = PIN_DCLK;
     GPIOB->BC = PIN_LE;
+    __asm volatile("msr primask, %0" :: "r"(primask) : "memory");
 }
 
 static uint8_t rotate_index(uint8_t idx) {
@@ -201,6 +210,8 @@ static uint8_t matrix_scan_next_row(void) {
 
 void TIMER0_BRK_UP_TRG_COM_IRQHandler(void) {
     if ((TIMER0->INTF & 1UL) && (TIMER0->DMAINTEN & 1UL)) {
+        /* Match stock 0x0800034E settle delay before pausing GCLK */
+        __asm volatile("nop\nnop\nnop\nnop\nnop");
         TIMER0->INTF &= ~1UL;
         TIMER1->CTL0 &= ~1UL; /* Pause GCLK */
 
