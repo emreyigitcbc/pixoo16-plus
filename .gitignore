@@ -1,5 +1,6 @@
 # Build outputs
 firmware/build/
+logs/
 *.elf
 *.bin
 *.hex
