@@ -42,6 +42,7 @@ The custom firmware in `firmware/` keeps compatibility with the framing and stoc
 | :---: | :--- | :--- | :--- |
 | `0x10` | Raw RGB888 Frame | `768` bytes (`16×16×3`) | Directly writes the entire row-major RGB888 framebuffer and switches out of the boot demo. |
 | `0x11` | Set SM16380SC `REG5` | `2` bytes (LE `uint16`) | Live-updates the SM16380SC current gain register (`REG5`, stock default `0x7FFE`). |
+| `0x12` | Compact Palette Frame | `[N][RGB×N][bit-packed 256 idx]` | Custom wrapper using the same decoder core as `CMD 0x00` without the 7-byte Divoom header. Ideal for MQTT→BT bridges (e.g., 2 colors = `39` B, 4 colors = `77` B, 16 colors = `177` B). |
 
 > **Can the SM16380SC be configured over UART?**
 > Not directly — `SM16380SC` has no UART and no non-volatile memory. However, with our custom firmware, `CMD 0x11` lets you tune its configuration registers on the fly through the `GD32F130F4P6TR`.
