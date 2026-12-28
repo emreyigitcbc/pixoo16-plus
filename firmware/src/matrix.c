@@ -65,7 +65,7 @@ static void sm16380_send_le_clocks(uint8_t count) {
 static void sm16380_write_config_reg(uint16_t value, uint8_t le_clocks) {
     uint8_t le_start = (uint8_t)(16U - le_clocks);
     for (uint8_t i = 0; i < 16U; i++) {
-        if (i > le_start) {
+        if (i >= le_start) {
             GPIOB->BOP = PIN_LE;
         }
         if (value & 0x8000U) {
