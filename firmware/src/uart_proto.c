@@ -55,13 +55,13 @@ static void ring_push_block(const uint8_t *src, uint16_t len) {
 
 void DMA_Channel1_2_IRQHandler(void) {
     uint32_t intf = DMA->INTF;
-    /* DMA Channel 2: HTF = bit 9, FTF = bit 8 */
-    if (intf & (1UL << 9)) {
-        DMA->INTC = (1UL << 8);
+    /* DMA Channel 2: GIF2 = bit 8, FTF2 = bit 9, HTF2 = bit 10 (matches stock @ 0x08000214) */
+    if (intf & (1UL << 10)) { /* HTF2: first half of DMA buffer ready */
+        DMA->INTC = (1UL << 10);
         ring_push_block(&s_dma_buf[0], DMA_BUF_SIZE / 2U);
     }
-    if (intf & (1UL << 8)) {
-        DMA->INTC = (1UL << 8);
+    if (intf & (1UL << 9)) {  /* FTF2: second half of DMA buffer ready */
+        DMA->INTC = (1UL << 9);
         ring_push_block(&s_dma_buf[DMA_BUF_SIZE / 2U], DMA_BUF_SIZE / 2U);
     }
 }
