@@ -34,12 +34,14 @@ STATUS_NAMES = {
     0xFE: "ERR_PROTECTED",
 }
 
-# PFILE wear-leveling BT config region (0x150000..0x15FFFF, 256-byte pages)
-# Each BT config record starts with magic 0x2C 0x00 0x00 0x00 followed by:
-#   +0x04..+0x23: 32-byte null-padded BR/EDR device name
-#   +0x24..+0x43: 32-byte null-padded BLE device name
-PFILE_BT_PAGE_START = 0x1500
-PFILE_BT_PAGE_END = 0x15FF
+# PFILE directory index (0x140000..0x14FFFF, 256 pages of 256 B) + data (0x150000..)
+# Active index page is the last non-0xFF page in 0x1400..0x14FF.
+# Entry format (5 bytes each, starting at offset 1):
+#   <file_id:u8, sub_id:u8, pages:u8, start_rel_page:u16_le>
+# Active BT config is file_id=0x01, sub_id=0x00 at page (0x1500 + start_rel_page).
+PFILE_IDX_PAGE_START = 0x1400
+PFILE_IDX_PAGE_END = 0x14FF
+PFILE_DATA_PAGE_BASE = 0x1500
 BT_REC_MAGIC = b"\x2c\x00\x00\x00"
 
 
@@ -241,16 +243,34 @@ async def find_pixoo_address(explicit_addr: Optional[str]) -> str:
 
 
 async def find_latest_bt_record(cli: PixooWirelessClient) -> tuple[int, str, str]:
-    """Scan PFILE backwards (0x15FF00..0x150000) to find the newest 0x2C BT config record."""
-    for page in range(PFILE_BT_PAGE_END, PFILE_BT_PAGE_START - 1, -1):
-        addr = page << 8
-        hdr = await cli.read_flash(addr, 4)
-        if hdr == BT_REC_MAGIC:
-            names = await cli.read_flash(addr + 4, 64)
-            br = names[:32].split(b"\x00", 1)[0].decode("ascii", errors="replace")
-            le = names[32:64].split(b"\x00", 1)[0].decode("ascii", errors="replace")
+    """Binary-search PFILE index (0x1400..0x14FF) to locate active file_id=0x01 BT config."""
+    lo, hi = PFILE_IDX_PAGE_START, PFILE_IDX_PAGE_END
+    last_idx = None
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        b = await cli.read_flash(mid << 8, 1)
+        if b[0] != 0xFF:
+            last_idx = mid
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    if last_idx is None:
+        raise RuntimeError("PFILE index (0x140000..0x14FFFF) is empty")
+
+    # Read index page entries (up to 50 entries fit in 256 B; read first 128 B = 25 entries)
+    idx_data = await cli.read_flash(last_idx << 8, 128)
+    cnt = min(idx_data[0], 25)
+    for i in range(cnt):
+        fid, sub, _pages, rel_pg = struct.unpack_from("<BBBH", idx_data, 1 + i * 5)
+        if fid == 0x01 and sub == 0x00:
+            addr = (PFILE_DATA_PAGE_BASE + rel_pg) << 8
+            rec = await cli.read_flash(addr, 68)
+            if rec[:4] != BT_REC_MAGIC:
+                raise RuntimeError(f"Unexpected BT record magic at 0x{addr:06X}: {rec[:4].hex()}")
+            br = rec[4:36].split(b"\x00", 1)[0].decode("ascii", errors="replace")
+            le = rec[36:68].split(b"\x00", 1)[0].decode("ascii", errors="replace")
             return (addr, br, le)
-    raise RuntimeError("No active 0x2C BT config record found in PFILE (0x150000..0x15FFFF)")
+    raise RuntimeError(f"file_id=0x01 not found in active PFILE index page 0x{last_idx:04X}")
 
 
 async def cmd_set_name(cli: PixooWirelessClient, new_name: str, do_reboot: bool) -> None:

@@ -112,6 +112,16 @@ def main() -> int:
     prog[hook_off:hook_off + 8] = hook_patch
     prog[cave_off:cave_off + len(payload)] = payload
 
+    # Patch 3: Remove Btdev_Init "must start with 'Pixoo'" BT name prefix lock at 0x00201B66
+    #   Original: 0x00201B66: beq #0x201bb8 (0xD027 -> bytes 27 d0)
+    #   Patched:  0x00201B66: b   #0x201bb8 (0xE027 -> bytes 27 e0)
+    name_lock_off = 0x00201B66 - BASE_VA
+    orig_lock = bytes(prog[name_lock_off:name_lock_off + 2])
+    if orig_lock != b"\x27\xd0":
+        raise RuntimeError(f"Unexpected instruction at 0x00201B66: {orig_lock.hex()}")
+    prog[name_lock_off:name_lock_off + 2] = b"\x27\xe0"
+    print("  Unlocked custom BT names at 0x00201B66: beq #0x201bb8 -> b #0x201bb8")
+
     # Bump version string "V1.0.18" -> "V1.0.19" (numeric, verified to boot cleanly)
     ver_idx = prog.find(b"V1.0.18")
     if ver_idx != -1:
