@@ -6,36 +6,45 @@ param(
 
 $ErrorActionPreference = "Stop"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$PyScript  = Join-Path $ScriptDir "pixoo_power_sync.py"
-$PythonExe = (Get-Command python).Source
+$Daemon    = Join-Path $ScriptDir "pixoo_power_daemon.pyw"
+$RunKey    = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+$RunName   = "Pixoo16PowerSync"
 
-$OnTaskName  = "Pixoo16-PowerSync-On"
-$OffTaskName = "Pixoo16-PowerSync-Off"
+# Remove legacy Task Scheduler tasks if previously installed (best-effort)
+foreach ($t in @("Pixoo16-PowerSync-On", "Pixoo16-PowerSync-Off")) {
+    Unregister-ScheduledTask -TaskName $t -Confirm:$false -ErrorAction SilentlyContinue
+}
+
+# Stop any running daemon instance
+Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -like "*pixoo_power_daemon.pyw*" } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
 if ($Uninstall) {
-    Unregister-ScheduledTask -TaskName $OnTaskName  -Confirm:$false -ErrorAction SilentlyContinue
-    Unregister-ScheduledTask -TaskName $OffTaskName -Confirm:$false -ErrorAction SilentlyContinue
-    Write-Host "Removed Pixoo16 power-sync scheduled tasks."
+    Remove-ItemProperty -Path $RunKey -Name $RunName -ErrorAction SilentlyContinue
+    Write-Host "Uninstalled Pixoo16 silent power-sync daemon."
     exit 0
 }
 
-$AddrArg = if ($Address) { "-a $Address" } else { "" }
+# Locate pythonw.exe (windowless Python interpreter -> ZERO console window!)
+$PythonExe = (Get-Command python).Source
+$PythonW   = Join-Path (Split-Path -Parent $PythonExe) "pythonw.exe"
+if (-not (Test-Path $PythonW)) {
+    throw "pythonw.exe not found next to $PythonExe"
+}
 
-# 1. Logon trigger -> Display ON
-$OnAction  = New-ScheduledTaskAction -Execute $PythonExe -Argument "`"$PyScript`" on $AddrArg --brightness $Brightness"
-$OnTrigger = New-ScheduledTaskTrigger -AtLogOn
-$Settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
-Register-ScheduledTask -TaskName $OnTaskName -Action $OnAction -Trigger $OnTrigger -Settings $Settings -Force | Out-Null
+$ArgsList = "`"$Daemon`" --brightness $Brightness"
+if ($Address) { $ArgsList += " -a $Address" }
 
-# 2. Shutdown/logoff event (Event ID 1074 in System log) -> Display OFF
-$OffAction = New-ScheduledTaskAction -Execute $PythonExe -Argument "`"$PyScript`" off $AddrArg"
-$OffTriggerClass = Get-CimClass -ClassName MSFT_TaskEventTrigger -Namespace Root/Microsoft/Windows/TaskScheduler
-$OffTrigger = New-CimInstance -CimClass $OffTriggerClass -ClientOnly
-$OffTrigger.Enabled = $true
-$OffTrigger.Subscription = "<QueryList><Query Id='0' Path='System'><Select Path='System'>*[System[Provider[@Name='User32'] and EventID=1074]]</Select></Query></QueryList>"
-Register-ScheduledTask -TaskName $OffTaskName -Action $OffAction -Trigger $OffTrigger -Settings $Settings -Force | Out-Null
+# Register in HKCU\...\Run (no Administrator privileges required, zero console popup!)
+Set-ItemProperty -Path $RunKey -Name $RunName -Value "`"$PythonW`" $ArgsList"
 
-Write-Host "Installed optional PC <-> Pixoo16 power sync tasks:"
-Write-Host "  ON  at logon:    $OnTaskName"
-Write-Host "  OFF at shutdown: $OffTaskName"
+# Launch immediately in background
+Start-Process -FilePath $PythonW -ArgumentList $ArgsList -WindowStyle Hidden
+
+Write-Host "Installed & started silent Pixoo16 power-sync daemon (zero window, no admin needed):"
+Write-Host "  Registry : $RunKey\$RunName"
+Write-Host "  Binary   : $PythonW"
+Write-Host "  Log file : $env:LOCALAPPDATA\pixoo16_power_sync.log"
+Write-Host "  Events   : Logon (ON), Sleep (OFF), Wake (ON), Shutdown/Restart (OFF with ShutdownBlockReason)"
 Write-Host "To remove later: .\install_power_sync.ps1 -Uninstall"
