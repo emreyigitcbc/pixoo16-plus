@@ -91,25 +91,32 @@ class PowerController:
         self._last_state: Optional[bool] = None
         self._last_ts: float = 0.0
 
-    async def _discover(self) -> Optional[str]:
-        for d in await BleakScanner.discover(timeout=5.0):
+    async def _discover(self) -> Optional[object]:
+        for d in await BleakScanner.discover(timeout=4.0):
             name = (d.name or "").lower()
             if any(k in name for k in ("pixoo", "pixo", "divoom")):
                 save_cached_addr(d.address)
-                return d.address
+                return d
         return None
 
-    async def _send(self, on: bool, fast_timeout: float = 6.0) -> bool:
+    async def _send(self, on: bool, fast_timeout: float = 5.0) -> bool:
         addr = self.explicit_addr or load_cached_addr()
-        if not addr:
-            addr = await self._discover()
-        if not addr:
-            log.warning("Pixoo BLE device not found.")
-            return False
-
         for attempt in range(2):
             try:
-                async with BleakClient(addr, timeout=fast_timeout) as client:
+                dev = None
+                if addr:
+                    # Active WinRT advertisement lookup (exits immediately on first adv packet ~0.3s)
+                    dev = await BleakScanner.find_device_by_address(addr, timeout=3.0)
+                if dev is None and not self.explicit_addr:
+                    dev = await self._discover()
+                    if dev is not None:
+                        addr = dev.address
+                if dev is None:
+                    log.warning("Attempt %d: Pixoo BLE device not found.", attempt + 1)
+                    await asyncio.sleep(0.3)
+                    continue
+
+                async with BleakClient(dev, timeout=fast_timeout) as client:
                     try:
                         await client.start_notify(ISSC_NOTIFY_UUID, lambda _s, _d: None)
                     except Exception:
@@ -127,15 +134,11 @@ class PowerController:
                         await client.stop_notify(ISSC_NOTIFY_UUID)
                     except Exception:
                         pass
-                save_cached_addr(addr)
-                log.info("Display -> %s (%s)", "ON" if on else "OFF", addr)
+                save_cached_addr(dev.address)
+                log.info("Display -> %s (%s)", "ON" if on else "OFF", dev.address)
                 return True
             except Exception as exc:
                 log.warning("Attempt %d failed for %s: %s", attempt + 1, addr, exc)
-                if attempt == 0 and not self.explicit_addr:
-                    fresh = await self._discover()
-                    if fresh:
-                        addr = fresh
                 await asyncio.sleep(0.3)
         return False
 
