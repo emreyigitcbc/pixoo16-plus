@@ -34,12 +34,13 @@ STATUS_NAMES = {
     0xFE: "ERR_PROTECTED",
 }
 
-# Mirrored Bluetooth name slots in PFILE (each pair is 32 B BR/EDR + 32 B BLE)
-BT_NAME_SLOTS = [
-    (0x152, 0x904),  # Sector 0x152, offset 0x904 (BR/EDR) and 0x924 (BLE)
-    (0x159, 0x204),  # Sector 0x159, offset 0x204 (BR/EDR) and 0x224 (BLE)
-    (0x159, 0xA04),  # Sector 0x159, offset 0xA04 (BR/EDR) and 0xA24 (BLE)
-]
+# PFILE wear-leveling BT config region (0x150000..0x15FFFF, 256-byte pages)
+# Each BT config record starts with magic 0x2C 0x00 0x00 0x00 followed by:
+#   +0x04..+0x23: 32-byte null-padded BR/EDR device name
+#   +0x24..+0x43: 32-byte null-padded BLE device name
+PFILE_BT_PAGE_START = 0x1500
+PFILE_BT_PAGE_END = 0x15FF
+BT_REC_MAGIC = b"\x2c\x00\x00\x00"
 
 
 def build_ble_frame(cmd: int, payload: bytes = b"") -> bytes:
@@ -239,38 +240,51 @@ async def find_pixoo_address(explicit_addr: Optional[str]) -> str:
     raise RuntimeError("No Pixoo BLE device found. Pass --address XX:XX:XX:XX:XX:XX.")
 
 
+async def find_latest_bt_record(cli: PixooWirelessClient) -> tuple[int, str, str]:
+    """Scan PFILE backwards (0x15FF00..0x150000) to find the newest 0x2C BT config record."""
+    for page in range(PFILE_BT_PAGE_END, PFILE_BT_PAGE_START - 1, -1):
+        addr = page << 8
+        hdr = await cli.read_flash(addr, 4)
+        if hdr == BT_REC_MAGIC:
+            names = await cli.read_flash(addr + 4, 64)
+            br = names[:32].split(b"\x00", 1)[0].decode("ascii", errors="replace")
+            le = names[32:64].split(b"\x00", 1)[0].decode("ascii", errors="replace")
+            return (addr, br, le)
+    raise RuntimeError("No active 0x2C BT config record found in PFILE (0x150000..0x15FFFF)")
+
+
 async def cmd_set_name(cli: PixooWirelessClient, new_name: str, do_reboot: bool) -> None:
     raw_name = new_name.encode("ascii")
     if not (1 <= len(raw_name) <= 31):
         raise ValueError("Bluetooth name must be 1..31 ASCII characters")
     padded = raw_name + b"\x00" * (32 - len(raw_name))
 
-    sectors_needed = sorted({sec for sec, _ in BT_NAME_SLOTS})
-    sector_data: dict[int, bytearray] = {}
-    for sec in sectors_needed:
-        print(f"Reading PFILE sector 0x{sec:03X} (0x{sec << 12:06X}, 4096 B)...")
-        sector_data[sec] = bytearray(await cli.read_flash(sec << 12, 4096))
+    print("Locating newest PFILE BT config record...")
+    rec_addr, cur_br, cur_le = await find_latest_bt_record(cli)
+    sec = rec_addr >> 12
+    sec_off = rec_addr & 0xFFF
+    print(f"  Active record @ 0x{rec_addr:06X} (sector 0x{sec:03X}): BR='{cur_br}' BLE='{cur_le}' -> '{new_name}'")
 
-    for sec, off in BT_NAME_SLOTS:
-        cur_br = sector_data[sec][off:off + 32].split(b"\x00", 1)[0].decode("ascii", errors="replace")
-        cur_le = sector_data[sec][off + 32:off + 64].split(b"\x00", 1)[0].decode("ascii", errors="replace")
-        print(f"  Slot 0x{(sec << 12) + off:06X}: BR='{cur_br}' BLE='{cur_le}' -> '{new_name}'")
-        sector_data[sec][off:off + 32] = padded
-        sector_data[sec][off + 32:off + 64] = padded
+    print(f"Reading PFILE sector 0x{sec:03X} (0x{sec << 12:06X}, 4096 B)...")
+    sector_data = bytearray(await cli.read_flash(sec << 12, 4096))
+    if sector_data[sec_off:sec_off + 4] != BT_REC_MAGIC:
+        raise RuntimeError(f"Record header mismatch at 0x{rec_addr:06X}")
 
-    for sec in sectors_needed:
-        print(f"Erasing sector 0x{sec:03X}...")
-        await cli.erase_sector(sec)
-        buf = bytes(sector_data[sec])
-        for p in range(16):
-            page_idx = (sec << 4) + p
-            await cli.write_page(page_idx, buf[p * 256:(p + 1) * 256])
-        print(f"  Wrote & verified 16/16 pages for sector 0x{sec:03X}.")
+    sector_data[sec_off + 4:sec_off + 36] = padded
+    sector_data[sec_off + 36:sec_off + 68] = padded
+
+    print(f"Erasing sector 0x{sec:03X}...")
+    await cli.erase_sector(sec)
+    buf = bytes(sector_data)
+    for p in range(16):
+        page_idx = (sec << 4) + p
+        await cli.write_page(page_idx, buf[p * 256:(p + 1) * 256])
+    print(f"  Wrote & verified 16/16 pages for sector 0x{sec:03X}.")
 
     if do_reboot:
         print("Sending wireless REBOOT (CMD 0xE4)...")
         await cli.reboot()
-        print("Done! Device is rebooting with new Bluetooth name.")
+        print("Done! Power the device back on if it entered standby; it will advertise the new name.")
 
 
 async def async_main(args) -> int:
@@ -293,10 +307,8 @@ async def async_main(args) -> int:
                     asc_str = "".join(chr(b) if 32 <= b < 127 else "." for b in chunk)
                     print(f"0x{start + off:06X}: {hex_str:<47}  {asc_str}")
         elif args.cmd == "get-name":
-            data = await cli.read_flash(0x152904, 64)
-            br = data[:32].split(b"\x00", 1)[0].decode("ascii", errors="replace")
-            le = data[32:64].split(b"\x00", 1)[0].decode("ascii", errors="replace")
-            print(f"Current BT Name: BR/EDR='{br}', BLE='{le}'")
+            rec_addr, br, le = await find_latest_bt_record(cli)
+            print(f"Active BT Record @ 0x{rec_addr:06X}: BR/EDR='{br}', BLE='{le}'")
         elif args.cmd == "set-name":
             await cmd_set_name(cli, args.name, not args.no_reboot)
         elif args.cmd == "reboot":
