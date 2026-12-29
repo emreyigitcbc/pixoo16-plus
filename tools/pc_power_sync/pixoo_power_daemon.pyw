@@ -157,12 +157,13 @@ class PowerController:
         threading.Thread(target=self.set_sync, args=(on,), daemon=True).start()
 
 
-# Win32 hidden window boilerplate
-user32 = ctypes.windll.user32
-kernel32 = ctypes.windll.kernel32
+# Win32 hidden window boilerplate (strict 64-bit-safe ctypes signatures!)
+user32 = ctypes.WinDLL("user32", use_last_error=True)
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
+LRESULT = ctypes.c_ssize_t
 WNDPROC = ctypes.WINFUNCTYPE(
-    ctypes.c_longlong if ctypes.sizeof(ctypes.c_void_p) == 8 else ctypes.c_long,
+    LRESULT,
     wintypes.HWND,
     wintypes.UINT,
     wintypes.WPARAM,
@@ -170,8 +171,9 @@ WNDPROC = ctypes.WINFUNCTYPE(
 )
 
 
-class WNDCLASSW(ctypes.Structure):
+class WNDCLASSEXW(ctypes.Structure):
     _fields_ = [
+        ("cbSize", wintypes.UINT),
         ("style", wintypes.UINT),
         ("lpfnWndProc", WNDPROC),
         ("cbClsExtra", ctypes.c_int),
@@ -182,21 +184,52 @@ class WNDCLASSW(ctypes.Structure):
         ("hbrBackground", wintypes.HBRUSH),
         ("lpszMenuName", wintypes.LPCWSTR),
         ("lpszClassName", wintypes.LPCWSTR),
+        ("hIconSm", wintypes.HICON),
     ]
 
 
+kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+kernel32.GetModuleHandleW.restype = wintypes.HMODULE
+kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+kernel32.CreateMutexW.restype = wintypes.HANDLE
+kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+kernel32.CloseHandle.restype = wintypes.BOOL
+kernel32.SetProcessShutdownParameters.argtypes = [wintypes.DWORD, wintypes.DWORD]
+kernel32.SetProcessShutdownParameters.restype = wintypes.BOOL
+
 user32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
-user32.DefWindowProcW.restype = ctypes.c_longlong if ctypes.sizeof(ctypes.c_void_p) == 8 else ctypes.c_long
+user32.DefWindowProcW.restype = LRESULT
+user32.RegisterClassExW.argtypes = [ctypes.POINTER(WNDCLASSEXW)]
+user32.RegisterClassExW.restype = wintypes.ATOM
+user32.CreateWindowExW.argtypes = [
+    wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+    ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+    wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, ctypes.c_void_p,
+]
+user32.CreateWindowExW.restype = wintypes.HWND
+user32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
+user32.GetMessageW.restype = wintypes.BOOL
+user32.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
+user32.TranslateMessage.restype = wintypes.BOOL
+user32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
+user32.DispatchMessageW.restype = LRESULT
+user32.PostQuitMessage.argtypes = [ctypes.c_int]
+user32.PostQuitMessage.restype = None
 user32.ShutdownBlockReasonCreate.argtypes = [wintypes.HWND, wintypes.LPCWSTR]
 user32.ShutdownBlockReasonCreate.restype = wintypes.BOOL
 user32.ShutdownBlockReasonDestroy.argtypes = [wintypes.HWND]
 user32.ShutdownBlockReasonDestroy.restype = wintypes.BOOL
 
+# Keep WNDPROC alive at module scope so GC can never collect it
+_ACTIVE_WNDPROC = None
+
 
 def run_daemon(address: Optional[str], brightness: int) -> int:
+    global _ACTIVE_WNDPROC
+
     # Ensure single instance via named mutex
     mutex = kernel32.CreateMutexW(None, False, "Local\\Pixoo16PowerSyncDaemonMutex")
-    if kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+    if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
         log.info("Daemon already running; exiting duplicate.")
         return 0
 
@@ -218,6 +251,7 @@ def run_daemon(address: Optional[str], brightness: int) -> int:
             return 1  # Allow Windows shutdown to proceed
         if msg == WM_ENDSESSION:
             if wparam:
+                log.info("WM_ENDSESSION(True) received -> ensuring Pixoo display OFF")
                 ctrl.set_sync(False, timeout=3.0)
             return 0
         if msg == WM_POWERBROADCAST:
@@ -234,21 +268,29 @@ def run_daemon(address: Optional[str], brightness: int) -> int:
             return 0
         return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
 
+    _ACTIVE_WNDPROC = wnd_proc
+
     hinst = kernel32.GetModuleHandleW(None)
     cls_name = "Pixoo16PowerSyncHiddenWindow"
-    wc = WNDCLASSW()
-    wc.lpfnWndProc = wnd_proc
+    wc = WNDCLASSEXW()
+    wc.cbSize = ctypes.sizeof(WNDCLASSEXW)
+    wc.lpfnWndProc = _ACTIVE_WNDPROC
     wc.hInstance = hinst
     wc.lpszClassName = cls_name
-    user32.RegisterClassW(ctypes.byref(wc))
+    atom = user32.RegisterClassExW(ctypes.byref(wc))
+    if not atom:
+        log.error("RegisterClassExW failed: err=%d", ctypes.get_last_error())
+        return 1
 
     # Top-level hidden window (NOT HWND_MESSAGE, because WM_QUERYENDSESSION requires top-level!)
     hwnd = user32.CreateWindowExW(
-        0, cls_name, "Pixoo16PowerSync", 0, 0, 0, 0, 0, HWND_TOP, None, hinst, None
+        0, cls_name, "Pixoo16PowerSync", 0, 0, 0, 0, 0, None, None, hinst, None
     )
     if not hwnd:
-        log.error("CreateWindowExW failed")
+        log.error("CreateWindowExW failed: err=%d", ctypes.get_last_error())
         return 1
+
+    log.info("Hidden Win32 window created: hwnd=0x%X", hwnd)
 
     # Give our daemon high shutdown priority so BLE is still active when WM_QUERYENDSESSION fires
     kernel32.SetProcessShutdownParameters(0x3FF, 0)
