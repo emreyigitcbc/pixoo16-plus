@@ -22,11 +22,18 @@ CMD_FLASH_ERASE = 0xE1
 CMD_FLASH_WRITE = 0xE2
 CMD_GET_INFO = 0xE3
 CMD_REBOOT = 0xE4
+CMD_LED_UART_TX = 0xE5
+CMD_MEM_READ = 0xE6
+CMD_MEM_WRITE = 0xE7
+CMD_CALL_ADDR = 0xE8
+CMD_COPY_B_TO_A = 0xE9
 
 MAGIC = bytes([0xA5, 0x5A])
+SWAP_MAGIC = bytes([0xDE, 0xAD])
 
 STATUS_NAMES = {
     0x00: "OK",
+    0xF9: "ERR_BAD_CHECKSUM",
     0xFA: "ERR_BAD_LEN",
     0xFB: "ERR_VERIFY_FAIL",
     0xFC: "ERR_BAD_MAGIC",
@@ -228,6 +235,45 @@ class PixooWirelessClient:
         if len(resp) < 1 or resp[0] != 0:
             raise RuntimeError(f"REBOOT rejected: {resp.hex()}")
 
+    async def mem_read(self, addr: int, length: int) -> bytes:
+        out = bytearray()
+        cur = addr
+        end = addr + length
+        while cur < end:
+            chunk = min(64, end - cur)
+            req = struct.pack("<IB", cur, chunk)
+            _, resp = await self.send_cmd(CMD_MEM_READ, req)
+            if len(resp) < 1 + chunk or resp[0] != 0:
+                st = STATUS_NAMES.get(resp[0] if resp else 0xFF, hex(resp[0] if resp else 0xFF))
+                raise RuntimeError(f"MEM_READ failed at 0x{cur:08X}: {st}")
+            out.extend(resp[1:1 + chunk])
+            cur += chunk
+        return bytes(out)
+
+    async def mem_write(self, addr: int, data: bytes) -> None:
+        if not (1 <= len(data) <= 64):
+            raise ValueError("mem_write length must be 1..64 bytes")
+        req = struct.pack("<I", addr) + MAGIC + bytes([len(data)]) + data
+        _, resp = await self.send_cmd(CMD_MEM_WRITE, req)
+        if len(resp) < 1 or resp[0] != 0:
+            st = STATUS_NAMES.get(resp[0] if resp else 0xFF, hex(resp[0] if resp else 0xFF))
+            raise RuntimeError(f"MEM_WRITE failed at 0x{addr:08X}: {st}")
+
+    async def call_addr(self, fn_addr: int, r0: int = 0, r1: int = 0, r2: int = 0, r3: int = 0) -> int:
+        req = struct.pack("<IIIII", fn_addr, r0, r1, r2, r3) + MAGIC
+        _, resp = await self.send_cmd(CMD_CALL_ADDR, req)
+        if len(resp) < 5 or resp[0] != 0:
+            st = STATUS_NAMES.get(resp[0] if resp else 0xFF, hex(resp[0] if resp else 0xFF))
+            raise RuntimeError(f"CALL_ADDR failed at 0x{fn_addr:08X}: {st}")
+        return struct.unpack_from("<I", resp, 1)[0]
+
+    async def copy_b_to_a(self, sector_count: int, expected_sum32: int) -> None:
+        req = struct.pack("<HI", sector_count, expected_sum32) + SWAP_MAGIC
+        _, resp = await self.send_cmd(CMD_COPY_B_TO_A, req)
+        if len(resp) < 1 or resp[0] != 0:
+            st = STATUS_NAMES.get(resp[0] if resp else 0xFF, hex(resp[0] if resp else 0xFF))
+            raise RuntimeError(f"COPY_B_TO_A failed: {st} ({resp.hex()})")
+
 
 async def find_pixoo_address(explicit_addr: Optional[str]) -> str:
     if explicit_addr:
@@ -334,6 +380,23 @@ async def async_main(args) -> int:
         elif args.cmd == "reboot":
             await cli.reboot()
             print("Reboot command acknowledged.")
+        elif args.cmd == "mem-read":
+            start = int(args.addr, 0)
+            length = int(args.length, 0)
+            data = await cli.mem_read(start, length)
+            for off in range(0, len(data), 16):
+                chunk = data[off:off + 16]
+                hex_str = " ".join(f"{b:02X}" for b in chunk)
+                asc_str = "".join(chr(b) if 32 <= b < 127 else "." for b in chunk)
+                print(f"0x{start + off:08X}: {hex_str:<47}  {asc_str}")
+        elif args.cmd == "call":
+            fn = int(args.fn_addr, 0)
+            r0 = int(args.r0, 0)
+            r1 = int(args.r1, 0)
+            r2 = int(args.r2, 0)
+            r3 = int(args.r3, 0)
+            ret = await cli.call_addr(fn, r0, r1, r2, r3)
+            print(f"CALL 0x{fn:08X} -> r0 = 0x{ret:08X} ({ret})")
     return 0
 
 
@@ -356,6 +419,17 @@ def main() -> int:
     p_name.add_argument("--no-reboot", action="store_true", help="Do not reboot after updating")
 
     sub.add_parser("reboot", help="Reboot AK1052EN048 wirelessly")
+
+    p_mr = sub.add_parser("mem-read", help="Read live RAM/MMIO/Flash memory (WOTA v1.3)")
+    p_mr.add_argument("addr", help="Address (hex, e.g. 0x00200000)")
+    p_mr.add_argument("length", help="Byte count")
+
+    p_call = sub.add_parser("call", help="Invoke Thumb/ARM function wirelessly (WOTA v1.3)")
+    p_call.add_argument("fn_addr", help="Function address (set bit 0 for Thumb)")
+    p_call.add_argument("r0", nargs="?", default="0")
+    p_call.add_argument("r1", nargs="?", default="0")
+    p_call.add_argument("r2", nargs="?", default="0")
+    p_call.add_argument("r3", nargs="?", default="0")
 
     args = ap.parse_args()
     return asyncio.run(async_main(args))
