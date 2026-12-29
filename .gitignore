@@ -11,11 +11,11 @@ logs/
 *.lst
 *.su
 
-# Keep original GD32 factory firmware dumps tracked,
-# exclude large/sensitive AK1052 SPI dumps & extracted slices
+# Keep clean factory firmware dumps tracked (GD32 + extracted AK1052 boot/PROG),
+# exclude the full 4 MB SPI dump (contains personal BT MAC & pairing LinkKey)
 !backup/*.bin
+!backup/extracted/*.bin
 backup/ak1052_25q32esig_4mb.bin
-backup/extracted/
 
 # Ghidra / IDE temp files
 *.rep/

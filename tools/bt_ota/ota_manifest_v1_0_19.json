@@ -1,0 +1,8 @@
+{
+  "header": "PROGV1.0.19",
+  "size_bytes": 589824,
+  "chunks_256b": 2304,
+  "ota_sum32_hex": "0x03A52F25",
+  "ota_sum32_dec": 61157157,
+  "sha256": "75B221A79735CFBF5E10FDD1051EBE59D668F831544F515B8B22498DC161DC6B"
+}
