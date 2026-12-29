@@ -256,6 +256,16 @@ static void handle_command(uint8_t cmd, const uint8_t *data, uint16_t len) {
     case 0x12U: /* Custom compact palette frame wrapper */
         (void)decode_custom_palette_frame(data, len);
         break;
+    case 0xFEU: /* Wireless bootloader entry: [0xA5, 0x5A, 0xDE, 0xAD] */
+        if (len >= 4U && data[0] == 0xA5U && data[1] == 0x5AU &&
+            data[2] == 0xDEU && data[3] == 0xADU) {
+            *((volatile uint32_t *)0x20000FF8UL) = 0xB00710ADUL;
+            __asm__ volatile ("dsb");
+            SCB->AIRCR = 0x05FA0004UL; /* SYSRESETREQ into bootloader */
+            __asm__ volatile ("dsb");
+            while (1) {}
+        }
+        break;
     default:
         break;
     }

@@ -1,15 +1,15 @@
 /* Linker script for GigaDevice GD32F130F4P6TR (Cortex-M3)
- * Flash: 16 KB @ 0x08000000
- * SRAM:   4 KB @ 0x20000000
+ * Flash: 12 KB @ 0x08001000 (pages 4..15; pages 0..3 hold the 4 KB UART bootloader)
+ * SRAM:   4 KB @ 0x20000000 (top 32 B reserved for bootloader magic word)
  */
 
 MEMORY
 {
-    FLASH (rx)  : ORIGIN = 0x08000000, LENGTH = 16K
-    SRAM  (rwx) : ORIGIN = 0x20000000, LENGTH = 4K
+    FLASH (rx)  : ORIGIN = 0x08001000, LENGTH = 12K
+    SRAM  (rwx) : ORIGIN = 0x20000000, LENGTH = 0x0FE0
 }
 
-_estack = ORIGIN(SRAM) + LENGTH(SRAM);
+_estack = 0x20000FE0;
 
 ENTRY(Reset_Handler)
 

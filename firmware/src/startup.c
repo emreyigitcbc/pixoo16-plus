@@ -82,8 +82,8 @@ static void system_clock_72m_irc8m(void) {
     RCU->CFG0 = (RCU->CFG0 & ~0x3UL) | 0x2UL;
     while (((RCU->CFG0 >> 2) & 0x3UL) != 0x2UL) {}
 
-    /* Vector table at 0x08000000 */
-    SCB->VTOR = 0x08000000UL;
+    /* Vector table relocated after 4 KB UART bootloader */
+    SCB->VTOR = 0x08001000UL;
 }
 
 void Reset_Handler(void) {
