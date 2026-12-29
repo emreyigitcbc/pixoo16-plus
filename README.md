@@ -150,11 +150,41 @@ python tools/bt_ota/pixoo_gd32_wireless_flash.py firmware/build/pixoo16_custom.b
 | `firmware/bootloader/` | 4 KB (`2,224` B used) one-way UART bootloader (`0x08000000`, IEEE CRC32 verified). |
 | `tools/ak1052_wireless_patch/` | `WOTA v1.3` Thumb-1 C handler (`1,418` B, zero heap/leaks), linker script, and Capstone-verified patcher. |
 | `tools/bt_ota/` | `pixoo_wireless_cli.py`, `pixoo_gd32_wireless_flash.py`, `ak1052_ota_prep.py`, and BLE helpers. |
+| `tools/pc_power_sync/` | *(Optional)* Sync Pixoo display ON/OFF with Windows logon/shutdown over BLE (`CMD 0x02`). |
+| `tools/pixel_studio/` | *(Optional)* Zero-dependency local web-based 16×16 RGB888 pixel art editor (`CMD 0x10`, brightness, power). |
 | `tools/tiva_spi_dumper/` | Bare-metal `EK-TM4C123GXL` `SSI0` 4 MB SPI Flash reader/writer with hard `Boot A` & `PFILE` protection. |
 | `docs/` | Reverse engineering reports (`HARDWARE.md`, `FIRMWARE_RE_REPORT.md`, `PROTOCOL.md`, `SPI_FLASH_25Q32_MAP.md`, `AK1052_*.md`). |
 | `openocd.cfg` | ST-Link V2 SWD config without hardware `NRST`. |
 
 > **Privacy Note:** The raw `backup/ak1052_25q32esig_4mb.bin` and `logs/` are gitignored. The published `backup/ak1052_25q32esig_4mb_sanitized.bin` has the entire `PFILE` partition (`0x140000..0x15FFFF`) wiped to `0xFF`, removing all Bluetooth MAC addresses, pairing LinkKeys, and device names. All docs and tools have been scrubbed of personal identifiers.
+
+---
+
+## Optional Add-Ons
+
+### 1. Web-Based 16×16 Pixel Studio (`tools/pixel_studio/`)
+
+A zero-dependency browser pixel art editor (pure Python `http.server` + `bleak` + single-file HTML/CSS/JS) that pushes live 24-bit RGB888 frames (`CMD 0x10`), brightness (`CMD 0x01`), and display power (`CMD 0x02`) straight to `GD32F130F4P6TR` over BLE:
+
+```bash
+python tools/pixel_studio/server.py
+# Opens http://127.0.0.1:8080/
+```
+
+### 2. PC ↔ Pixoo Auto Display Power Sync (`tools/pc_power_sync/`)
+
+*(Optional — not everyone wants their Pixoo tied to their PC.)* Blanks the 16×16 LED matrix (`CMD 0x02 0x00`) when Windows shuts down and wakes it (`CMD 0x02 0x01`) on logon—while keeping `AK1052` BLE alive so you never need to press the physical power button.
+
+1. Disable the stock auto-power-off timer once:
+   ```bash
+   python tools/bt_ota/pixoo_wireless_cli.py call 0x002211AD 0
+   ```
+2. Install the Windows Task Scheduler hooks:
+   ```powershell
+   .\tools\pc_power_sync\install_power_sync.ps1 -Brightness 80
+   # To remove later:
+   .\tools\pc_power_sync\install_power_sync.ps1 -Uninstall
+   ```
 
 ---
 

@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pixoo 16×16 Pixel Studio</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --panel: #171a23;
+    --border: #2a2f3e;
+    --text: #e6e9f2;
+    --muted: #8b93a7;
+    --accent: #6c8cff;
+    --accent-hover: #819cff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    min-height: 100vh;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .app {
+    display: grid;
+    grid-template-columns: auto 290px;
+    gap: 24px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.45);
+    max-width: 920px;
+    width: 100%;
+  }
+  .canvas-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(16, 28px);
+    grid-template-rows: repeat(16, 28px);
+    gap: 3px;
+    background: #08090d;
+    padding: 12px;
+    border-radius: 12px;
+    border: 2px solid #262b38;
+    user-select: none;
+    touch-action: none;
+  }
+  .cell {
+    width: 28px;
+    height: 28px;
+    border-radius: 5px;
+    background: #0d1016;
+    cursor: crosshair;
+    transition: transform 0.05s;
+  }
+  .cell:hover { outline: 1px solid rgba(255,255,255,0.4); }
+  .sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  h1 { margin: 0; font-size: 18px; letter-spacing: 0.2px; }
+  .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .section {
+    background: #12151d;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+  }
+  .label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: var(--muted);
+    margin-bottom: 8px;
+    display: block;
+  }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button {
+    background: #202534;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 11px;
+    font-size: 12px;
+    cursor: pointer;
+    flex: 1 1 auto;
+  }
+  button:hover { background: #293044; }
+  button.active { border-color: var(--accent); background: rgba(108,140,255,0.2); }
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 600;
+    padding: 10px;
+    font-size: 13px;
+  }
+  button.primary:hover { background: var(--accent-hover); }
+  .swatches { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; margin-top: 8px; }
+  .sw {
+    height: 22px;
+    border-radius: 5px;
+    border: 1px solid rgba(255,255,255,0.18);
+    cursor: pointer;
+  }
+  input[type="color"] {
+    width: 44px; height: 32px; border: none; background: transparent; cursor: pointer; padding: 0;
+  }
+  input[type="range"] { width: 100%; }
+  .status {
+    font-size: 12px;
+    color: var(--muted);
+    min-height: 18px;
+    text-align: center;
+  }
+  .status.ok { color: #5ce0a0; }
+  .status.err { color: #ff6b6b; }
+  @media (max-width: 820px) {
+    .app { grid-template-columns: 1fr; }
+    .grid { grid-template-columns: repeat(16, 18px); grid-template-rows: repeat(16, 18px); }
+    .cell { width: 18px; height: 18px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="canvas-wrap">
+    <div id="grid" class="grid"></div>
+    <div id="status" class="status">Ready — draw and click Send to Pixoo</div>
+  </div>
+  <div class="sidebar">
+    <div>
+      <h1>Pixoo 16×16 Pixel Studio</h1>
+      <div class="sub">pixoo16-plus · Wireless BLE RGB888</div>
+    </div>
+
+    <div class="section">
+      <span class="label">Color & Tools</span>
+      <div class="row">
+        <input id="colorPicker" type="color" value="#ff4d6d">
+        <button id="toolDraw" class="active">Draw</button>
+        <button id="toolErase">Erase</button>
+        <button id="toolFill">Fill</button>
+      </div>
+      <div id="swatches" class="swatches"></div>
+    </div>
+
+    <div class="section">
+      <span class="label">Presets</span>
+      <div class="row">
+        <button data-preset="heart">Heart</button>
+        <button data-preset="smile">Smile</button>
+        <button data-preset="rainbow">Rainbow</button>
+        <button data-preset="clear">Clear</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <span class="label">Display Control</span>
+      <div class="row">
+        <button id="btnOn">Power ON</button>
+        <button id="btnOff">Power OFF</button>
+      </div>
+      <div style="margin-top:10px;">
+        <span class="label">Brightness: <span id="briVal">80</span>%</span>
+        <input id="briSlider" type="range" min="0" max="100" value="80">
+      </div>
+    </div>
+
+    <div class="section">
+      <span class="label">Save / Load</span>
+      <div class="row">
+        <button id="btnExport">Export JSON</button>
+        <button id="btnImport">Import JSON</button>
+        <input id="fileInput" type="file" accept=".json" style="display:none">
+      </div>
+    </div>
+
+    <button id="btnSend" class="primary">Send to Pixoo (BLE)</button>
+  </div>
+</div>
+
+<script>
+const PALETTE = [
+  "#ff4d6d","#ff9f1c","#ffe66d","#2ec4b6","#00bbf9","#6c8cff","#c77dff","#ffffff",
+  "#9b2226","#ca6702","#6a994e","#1d3557","#3a0ca3","#495057","#adb5bd","#000000"
+];
+
+let pixels = Array.from({ length: 256 }, () => [0, 0, 0]);
+let tool = "draw";
+let color = "#ff4d6d";
+let isDown = false;
+let drawButton = 0;
+
+const grid = document.getElementById("grid");
+const statusEl = document.getElementById("status");
+const cells = [];
+
+function setStatus(msg, cls = "") {
+  statusEl.textContent = msg;
+  statusEl.className = "status " + cls;
+}
+
+function hexToRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function rgbCss(c) {
+  return `rgb(${c[0]},${c[1]},${c[2]})`;
+}
+
+function renderCell(i) {
+  cells[i].style.background = (pixels[i][0] || pixels[i][1] || pixels[i][2]) ? rgbCss(pixels[i]) : "#0d1016";
+}
+
+function renderAll() {
+  for (let i = 0; i < 256; i++) renderCell(i);
+}
+
+function floodFill(startIdx, targetHex, fillRgb) {
+  const tr = hexToRgb(targetHex);
+  if (tr[0] === fillRgb[0] && tr[1] === fillRgb[1] && tr[2] === fillRgb[2]) return;
+  const stack = [startIdx];
+  while (stack.length) {
+    const idx = stack.pop();
+    const cur = pixels[idx];
+    if (cur[0] !== tr[0] || cur[1] !== tr[1] || cur[2] !== tr[2]) continue;
+    pixels[idx] = [...fillRgb];
+    renderCell(idx);
+    const x = idx & 15, y = idx >> 4;
+    if (x > 0) stack.push(idx - 1);
+    if (x < 15) stack.push(idx + 1);
+    if (y > 0) stack.push(idx - 16);
+    if (y < 15) stack.push(idx + 16);
+  }
+}
+
+function rgbToHex(c) {
+  return "#" + c.map(v => v.toString(16).padStart(2, "0")).join("");
+}
+
+function applyAt(i) {
+  if (drawButton === 2 || tool === "erase") {
+    pixels[i] = [0, 0, 0];
+    renderCell(i);
+  } else if (tool === "fill") {
+    floodFill(i, rgbToHex(pixels[i]), hexToRgb(color));
+  } else {
+    pixels[i] = hexToRgb(color);
+    renderCell(i);
+  }
+}
+
+for (let i = 0; i < 256; i++) {
+  const el = document.createElement("div");
+  el.className = "cell";
+  el.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    isDown = true;
+    drawButton = e.button;
+    applyAt(i);
+  });
+  el.addEventListener("pointerenter", () => { if (isDown && tool !== "fill") applyAt(i); });
+  el.addEventListener("contextmenu", e => e.preventDefault());
+  grid.appendChild(el);
+  cells.push(el);
+}
+window.addEventListener("pointerup", () => { isDown = false; });
+
+const swWrap = document.getElementById("swatches");
+const picker = document.getElementById("colorPicker");
+picker.addEventListener("input", () => { color = picker.value; });
+PALETTE.forEach(hex => {
+  const s = document.createElement("div");
+  s.className = "sw";
+  s.style.background = hex;
+  s.onclick = () => { color = hex; picker.value = hex; setTool("draw"); };
+  swWrap.appendChild(s);
+});
+
+function setTool(t) {
+  tool = t;
+  document.getElementById("toolDraw").classList.toggle("active", t === "draw");
+  document.getElementById("toolErase").classList.toggle("active", t === "erase");
+  document.getElementById("toolFill").classList.toggle("active", t === "fill");
+}
+document.getElementById("toolDraw").onclick = () => setTool("draw");
+document.getElementById("toolErase").onclick = () => setTool("erase");
+document.getElementById("toolFill").onclick = () => setTool("fill");
+
+function loadPreset(name) {
+  pixels = Array.from({ length: 256 }, () => [0, 0, 0]);
+  if (name === "rainbow") {
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const h = (x * 16 + y * 10) % 256;
+      const r = Math.max(0, Math.min(255, Math.abs(((h / 256 * 6 + 0) % 6) - 3) * 255 - 255));
+      const g = Math.max(0, Math.min(255, Math.abs(((h / 256 * 6 + 4) % 6) - 3) * 255 - 255));
+      const b = Math.max(0, Math.min(255, Math.abs(((h / 256 * 6 + 2) % 6) - 3) * 255 - 255));
+      pixels[y * 16 + x] = [Math.round(r), Math.round(g), Math.round(b)];
+    }
+  } else if (name === "heart") {
+    const art = [
+      "................","..####....####..",".######..######.",".##############.",
+      ".##############.",".##############.",".##############.","..############..",
+      "...##########...","....########....",".....######.....","......####......",
+      ".......##.......","................","................","................"
+    ];
+    art.forEach((row, y) => [...row].forEach((ch, x) => {
+      if (ch === "#") pixels[y * 16 + x] = [255, 40, 80];
+    }));
+  } else if (name === "smile") {
+    const art = [
+      "....########....","..##........##..",".###........###.",".#............#.",
+      "#...##....##...#","#...##....##...#","#..............#","#..............#",
+      "#..#........#..#","#...#......#...#","#....######....#",".#............#.",
+      ".###........###.","..##........##..","....########....","................"
+    ];
+    art.forEach((row, y) => [...row].forEach((ch, x) => {
+      if (ch === "#") pixels[y * 16 + x] = [255, 220, 40];
+    }));
+  }
+  renderAll();
+}
+document.querySelectorAll("[data-preset]").forEach(b => b.onclick = () => loadPreset(b.dataset.preset));
+
+async function postJson(url, body) {
+  setStatus("Sending over BLE...", "");
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || "Request failed");
+    setStatus(`OK (${data.address})`, "ok");
+  } catch (e) {
+    setStatus("Error: " + e.message, "err");
+  }
+}
+
+document.getElementById("btnSend").onclick = () => postJson("/api/frame", { pixels });
+document.getElementById("btnOn").onclick = () => postJson("/api/power", { on: true });
+document.getElementById("btnOff").onclick = () => postJson("/api/power", { on: false });
+const briSlider = document.getElementById("briSlider");
+briSlider.oninput = () => { document.getElementById("briVal").textContent = briSlider.value; };
+briSlider.onchange = () => postJson("/api/brightness", { value: parseInt(briSlider.value, 10) });
+
+document.getElementById("btnExport").onclick = () => {
+  const blob = new Blob([JSON.stringify({ pixels })], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "pixoo16_art.json";
+  a.click();
+};
+const fileInput = document.getElementById("fileInput");
+document.getElementById("btnImport").onclick = () => fileInput.click();
+fileInput.onchange = async () => {
+  const f = fileInput.files[0];
+  if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (Array.isArray(data.pixels) && data.pixels.length === 256) {
+      pixels = data.pixels;
+      renderAll();
+      setStatus("Imported " + f.name, "ok");
+    }
+  } catch (e) {
+    setStatus("Invalid JSON file", "err");
+  }
+};
+
+loadPreset("heart");
+</script>
+</body>
+</html>
