@@ -126,7 +126,7 @@ class PixooWirelessClient:
                 inner = raw[3:total_len - 3]
 
             # Inner may be [0x04, cmd, 0x55, ...] or [0x00, cmd, 0x55, ...] or [cmd, 0x55, ...]
-            if len(inner) >= 2 and inner[0] in (0x00, 0x04) and inner[1] in range(0xE0, 0xE5):
+            if len(inner) >= 2 and inner[0] in (0x00, 0x04) and inner[1] in range(0xE0, 0xF0):
                 payload = inner[2:]
                 if payload and payload[0] == 0x55:
                     payload = payload[1:]

@@ -24,6 +24,7 @@ typedef void     (*fn_send_packet_t)(void *handle, uint8_t cmd, const uint8_t *d
 typedef uint32_t (*fn_flash_rw_t)(uint32_t page, uint8_t *buf, uint32_t page_count);
 typedef uint32_t (*fn_flash_erase_t)(uint32_t sector_4k);
 typedef void     (*fn_set_flash_mode_t)(uint8_t mode);
+typedef void     (*fn_led_uart_send_t)(const uint8_t *buf, uint32_t len);
 typedef void     (*fn_soc_reboot_t)(void);
 
 #define FN_SEND_PACKET      ((fn_send_packet_t)(0x00211164u | 1u))
@@ -31,6 +32,7 @@ typedef void     (*fn_soc_reboot_t)(void);
 #define FN_FLASH_READ       ((fn_flash_rw_t)(0x00267350u | 1u))
 #define FN_FLASH_ERASE      ((fn_flash_erase_t)(0x00267380u | 1u))
 #define FN_SET_FLASH_MODE   ((fn_set_flash_mode_t)(0x002090A2u | 1u))
+#define FN_LED_UART_SEND    ((fn_led_uart_send_t)(0x00224756u | 1u))
 #define FN_SOC_REBOOT       ((fn_soc_reboot_t)(0x0020BBA4u | 1u))
 
 /* Stock AK1052 software flash write guard modes (0x008033B8):
@@ -46,6 +48,7 @@ typedef void     (*fn_soc_reboot_t)(void);
 #define CMD_FLASH_WRITE  0xE2u
 #define CMD_GET_INFO     0xE3u
 #define CMD_REBOOT       0xE4u
+#define CMD_LED_UART_TX  0xE5u
 
 /* Status codes */
 #define ST_OK            0x00u
@@ -96,7 +99,7 @@ void wireless_cmd_handler(void *r5_ctx_off, void *r4_pkt) {
     }
 
     uint8_t cmd = buf[0];
-    if (cmd < CMD_FLASH_READ || cmd > CMD_REBOOT) {
+    if (cmd < CMD_FLASH_READ || cmd > CMD_LED_UART_TX) {
         return;
     }
 
@@ -110,7 +113,7 @@ void wireless_cmd_handler(void *r5_ctx_off, void *r4_pkt) {
         /* Reply: status(1) + ver(2) + "WOTA"(4) + flash_size(4) + slotA_start_sec(2) + slotA_end_sec(2) = 15 B */
         resp[0]  = ST_OK;
         resp[1]  = 1u;   /* major */
-        resp[2]  = 1u;   /* minor (1.1: unlocks 0x008033B8 write guard around erase/write) */
+        resp[2]  = 2u;   /* minor (1.2: adds CMD 0xE5 BLE -> GD32F130 PA10 UART TX bridge) */
         resp[3]  = 'W';
         resp[4]  = 'O';
         resp[5]  = 'T';
@@ -265,5 +268,29 @@ void wireless_cmd_handler(void *r5_ctx_off, void *r4_pkt) {
             __asm__ volatile ("nop");
         }
         FN_SOC_REBOOT();
+    }
+
+    if (cmd == CMD_LED_UART_TX) {
+        /* Req: [cmd, tx_len_lo, tx_len_hi, raw_bytes...]
+         * Forwards raw bytes straight out the 230400 baud UART to GD32F130 PA10.
+         * Zero heap allocation; capped at 280 bytes (covers 256 B chunk + framing).
+         */
+        if (pkt_len < 4u) {
+            resp[0] = ST_BAD_LEN;
+            FN_SEND_PACKET(handle, CMD_LED_UART_TX, resp, 1u);
+            return;
+        }
+        uint32_t tx_len = read_u16_le(buf + 1);
+        if (tx_len == 0u || tx_len > 280u || (uint32_t)pkt_len < (3u + tx_len)) {
+            resp[0] = ST_OUT_OF_BOUNDS;
+            FN_SEND_PACKET(handle, CMD_LED_UART_TX, resp, 1u);
+            return;
+        }
+        FN_LED_UART_SEND(buf + 3, tx_len);
+        resp[0] = ST_OK;
+        resp[1] = buf[1];
+        resp[2] = buf[2];
+        FN_SEND_PACKET(handle, CMD_LED_UART_TX, resp, 3u);
+        return;
     }
 }
