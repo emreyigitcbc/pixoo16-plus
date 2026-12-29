@@ -12,7 +12,7 @@ Captured from the PCB `RX0/TX0` test pads connected to the **Anyka `AK1052EN048`
 - **SMCORE:** `V1.1.6`
 - **memlib:** `V0.0.7_for 10T` (`malloc` arena: `0x00804300`, size `0x00018D00` = `101.6 KB`)
 - **Bluetooth Stack:** `BtModule V1.0.31` (Jan 22 2021), `BALib BlueAT2_V0.0.143`, `BBLib2 V0.4.00--svn1514-t3`
-- **Device Name:** `Pixoo-luna` (BR/EDR + BLE enabled; SPP/RFCOMM + GATT Base, ANCS, CTS)
+- **Device Name:** `<BT_NAME>` (BR/EDR + BLE enabled; SPP/RFCOMM + GATT Base, ANCS, CTS)
 
 ## 2. SPI NOR Flash (`25Q32ESIG`) & Config Map
 - **JEDEC ID:** `0x001640C8` (GigaDevice GD25Q32E — **4 MB / `0x400000` bytes**)
@@ -47,7 +47,7 @@ firmware version: V1.0.18!
 SMCORE lib version: V1.1.6!
 divoom_buzzer_init:!
 Init OK!
-br/edr & le: Addr:<REDACTED>, Device Name:Pixoo-luna
+br/edr & le: Addr:<REDACTED>, Device Name:<BT_NAME>
 BtModule Version V1.0.31_Jan 22 2021_14:33:32
 [bt]bt init success! use time:523
 [bt]SPP init!  [bt]ATT init!

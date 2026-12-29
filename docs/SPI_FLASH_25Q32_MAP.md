@@ -17,7 +17,7 @@ Dumped in-circuit from the GigaDevice `GD25Q32E` (JEDEC `0xC84016`, `4,194,304` 
 | `0x010000..0x01FFFF` | `64 KB` | Empty | Erased (`0xFF`) |
 | `0x020000..0x0AFFFF` | `576 KB` | **Firmware Slot A** | `PROGV1.0.18` ARM9 image (`DrvLib10E`, `BlueAT2`, `BBLib2`, 227 `divoom_*` strings)<br>`SHA-256: 3338a16b264ce1191f19aa852b547648044103b64c91fac6eb22e15c56edc856` |
 | `0x0B0000..0x13FFFF` | `576 KB` | **Firmware Slot B** | Exact A/B mirror of Slot A (**0 / 589,824 differing bytes**)<br>`SHA-256: 3338a16b264ce1191f19aa852b547648044103b64c91fac6eb22e15c56edc856` |
-| `0x140000..0x15FFFF` | `128 KB` | Config / Pairing | `Pixoo-luna` BT name, device config, pairing LinkKeys (**sensitive**) |
+| `0x140000..0x15FFFF` | `128 KB` | Config / Pairing | `<BT_NAME>` BT name, device config, pairing LinkKeys (**sensitive**) |
 | `0x160000..0x18FFFF` | `192 KB` | Empty | Erased (`0xFF`) |
 | `0x190000..0x2AFFFF` | `1,152 KB` | Assets | Built-in pixel animations, audio/buzzer assets, screensaver data |
 | `0x2B0000..0x3FFFFF` | `1,344 KB` | Free | Erased (`0xFF`) |

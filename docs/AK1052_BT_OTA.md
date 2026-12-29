@@ -33,7 +33,7 @@ if (sum == ctx->expected_sum) {
 | `0x00235E88` | `divoom_update_device_check_timeout` | Requests retransmission of missing chunks (`0x05DC` = 1.5 s) or exits on timeout (`0x2710` = 10 s). |
 
 ## Verified BLE GATT Service & Characteristics
-Observed live on `Pixoo-luna` (`11:75:58:BC:02:8D`, MTU `23` B):
+Observed live on `<BT_NAME>` (`XX:XX:XX:XX:XX:XX`, MTU `23` B):
 - **Service:** `49535343-fe7d-4ae5-8fa9-9fafd205e455` (ISSC Transparent UART)
 - **Notify (RX):** `49535343-1e4d-4bd9-ba61-23c647249616` (also `49535343-aca3-481c-91ec-d85e28a60318`)
 - **Write (TX):** `49535343-8841-43f4-a8d4-ecbe34729bb3`

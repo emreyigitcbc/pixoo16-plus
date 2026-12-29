@@ -21,7 +21,7 @@ All `20` named SPP command strings found in `PROGV1.0.18`:
 - `0x0021485F` `SPP_SET_DEVICE_SERIAL_ID`
 - `0x0021487C` `SPP_SET_GAME`
 
-> **Finding:** Stock `PROGV1.0.18` has **NO built-in Bluetooth rename command** (`SET_DEVICE_NAME` / `rename` does not exist). The Bluetooth name `"Pixoo-luna"` is read exclusively from the `PFILE` partition (`0x152904/24`, `0x159204/24`, `0x159A04/24`).
+> **Finding:** Stock `PROGV1.0.18` has **NO built-in Bluetooth rename command** (`SET_DEVICE_NAME` / `rename` does not exist). The Bluetooth name `"<BT_NAME>"` is read exclusively from the `PFILE` partition (`0x152904/24`, `0x159204/24`, `0x159A04/24`).
 
 ## 2. Verified Hook Space & API Table for Permanent Wireless Freedom
 - **Free `0xFF` code cave inside `PROGV1.0.18`:** **`2,816` bytes (`0x0028F500..0x0028FFFF`)** — plenty of room for a position-independent Thumb handler.

@@ -282,7 +282,7 @@ async def find_pixoo_address(explicit_addr: Optional[str]) -> str:
     devices = await BleakScanner.discover(timeout=6.0)
     for d in devices:
         name = (d.name or "").strip()
-        if any(k in name.lower() for k in ("pixoo", "ecb-pixo", "divoom")):
+        if any(k in name.lower() for k in ("pixoo", "divoom")):
             print(f"Found: {name} ({d.address})")
             return d.address
     raise RuntimeError("No Pixoo BLE device found. Pass --address XX:XX:XX:XX:XX:XX.")

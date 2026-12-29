@@ -100,7 +100,7 @@ async def run_ota(args: argparse.Namespace) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Pixoo 16x16 BLE OTA uploader")
     ap.add_argument("firmware", type=Path, help="Firmware binary to validate/upload")
-    ap.add_argument("--addr", help="BLE MAC address (e.g. 11:75:58:BC:02:8D)")
+    ap.add_argument("--addr", help="BLE MAC address (e.g. XX:XX:XX:XX:XX:XX)")
     ap.add_argument("--version", type=int, default=19, help="Numeric FW version (default: 19)")
     ap.add_argument("--flag", type=int, default=0, help="Target flag (0=PROG, 1=BIOS1)")
     ap.add_argument("--dry-run", action="store_true", help="Validate & print init packet only")

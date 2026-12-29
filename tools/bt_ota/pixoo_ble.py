@@ -94,7 +94,7 @@ async def run_cli(args: argparse.Namespace) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Divoom Pixoo 16x16 BLE controller")
-    ap.add_argument("--addr", help="BLE MAC address (e.g. 11:75:58:BC:02:8D)")
+    ap.add_argument("--addr", help="BLE MAC address (e.g. XX:XX:XX:XX:XX:XX)")
     ap.add_argument("--info", action="store_true", help="Read GATT Device Information")
     ap.add_argument("--brightness", type=int, help="Set brightness 0..100%% (CMD 0x74)")
     ap.add_argument("--raw", nargs="+", help="Send raw command: CMD_HEX [PAYLOAD_HEX]")
