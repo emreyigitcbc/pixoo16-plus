@@ -32,5 +32,18 @@ if (sum == ctx->expected_sum) {
 | `0x00235C72` | `divoom_update_device_update_firmware` | Updates `PROG`/`PROG1` (and `BIOS1` when applicable) and resets the SoC. |
 | `0x00235E88` | `divoom_update_device_check_timeout` | Requests retransmission of missing chunks (`0x05DC` = 1.5 s) or exits on timeout (`0x2710` = 10 s). |
 
+## Verified BLE GATT Service & Characteristics
+Observed live on `Pixoo-luna` (`11:75:58:BC:02:8D`, MTU `23` B):
+- **Service:** `49535343-fe7d-4ae5-8fa9-9fafd205e455` (ISSC Transparent UART)
+- **Notify (RX):** `49535343-1e4d-4bd9-ba61-23c647249616` (also `49535343-aca3-481c-91ec-d85e28a60318`)
+- **Write (TX):** `49535343-8841-43f4-a8d4-ecbe34729bb3`
+
+## Verified OTA Command Opcodes (from `bt_send_cmd` @ `0x00211164`)
+- **`0x97`** (4 B): `divoom_update_device_send_version` (version reply)
+- **`0x98`** (2 or 4 B): `divoom_update_device_init` (init / erase ACK)
+- **`0x99`** (2 or 4 B): `divoom_update_device_check_update` (chunk / checksum verify ACK: `{0x00, 0x01}` OK, `{0x00, 0x02}` fail)
+- **`0x48`** / **`0x25`**: Status / completion notifications
+- Response framing uses `0x55` (data) / `0xAA` (ACK) status bytes via `0x00211048`.
+
 ## Safety Recommendation Before Desoldering `25Q32ESIG`
 Keep the 6 SPI Flash wires attached until you have tested your **first** custom Bluetooth OTA round-trip (or keep a `CH341A` + SOIC-8 clip handy). Because the bootloader (`ANYKAT3C`) has no interactive UART recovery shell, the Tiva C SPI Flash interface is your only unbrick path if a custom image fails to boot.
