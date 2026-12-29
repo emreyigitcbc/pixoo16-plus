@@ -1,6 +1,8 @@
 param(
     [switch]$Flash,
     [switch]$Dump,
+    [string]$WriteFile = "",
+    [uint32]$Offset = 0x020000,
     [string]$Port = "COM9"
 )
 
@@ -13,6 +15,16 @@ New-Item -ItemType Directory -Force -Path $Build | Out-Null
 
 $Elf = Join-Path $Build "tiva_spi_dumper.elf"
 $Bin = Join-Path $Build "tiva_spi_dumper.bin"
+
+function Read-LineByteWise($sp) {
+    $bytes = New-Object System.Collections.Generic.List[byte]
+    while ($true) {
+        $b = $sp.ReadByte()
+        if ($b -eq 10) { break }
+        if ($b -ne 13) { $bytes.Add([byte]$b) }
+    }
+    return [System.Text.Encoding]::ASCII.GetString($bytes.ToArray())
+}
 
 Push-Location $Root
 try {
@@ -40,22 +52,10 @@ try {
             Start-Sleep -Milliseconds 300
             $null = $sp.ReadExisting()
             $sp.Write("I")
-            Start-Sleep -Milliseconds 200
-            $idLine = $sp.ReadLine().Trim()
-            Write-Output "Chip check: $idLine"
-            if ($idLine -notmatch "C84016") {
-                Write-Warning "Expected JEDEC C84016 (GD25Q32E), got: $idLine"
-            }
+            Write-Output ("Chip check: " + (Read-LineByteWise $sp))
 
             $sp.Write("D")
-            $hdrBytes = New-Object System.Collections.Generic.List[byte]
-            while ($true) {
-                $b = $sp.ReadByte()
-                if ($b -eq 10) { break }
-                $hdrBytes.Add([byte]$b)
-            }
-            $hdr = [System.Text.Encoding]::ASCII.GetString($hdrBytes.ToArray()).Trim()
-            Write-Output "Header: $hdr"
+            Write-Output ("Header: " + (Read-LineByteWise $sp))
             $expected = 4194304
             $fs = [System.IO.File]::Create($OutFile)
             $buf = New-Object byte[] 16384
@@ -70,13 +70,62 @@ try {
                     Write-Output ("Progress: {0:N0} / {1:N0} bytes ({2:N1} s)" -f $got, $expected, $sw.Elapsed.TotalSeconds)
                 }
             }
-            $fs.Flush()
-            $fs.Close()
+            $fs.Flush(); $fs.Close()
             Write-Output ("DONE: Saved {0:N0} bytes in {1:N1}s -> {2}" -f $got, $sw.Elapsed.TotalSeconds, $OutFile)
             Write-Output ("SHA256: " + (Get-FileHash $OutFile -Algorithm SHA256).Hash)
-        } finally {
-            $sp.Close()
-        }
+        } finally { $sp.Close() }
+    }
+
+    if ($WriteFile -ne "") {
+        $data = [System.IO.File]::ReadAllBytes($WriteFile)
+        if (($Offset % 4096) -ne 0) { throw "Offset must be 4 KB aligned" }
+        if (($data.Length % 256) -ne 0) { throw "File length must be multiple of 256 bytes" }
+
+        # Host-side double guard (mirrors Tiva C firmware guard)
+        $end = $Offset + $data.Length
+        if ($Offset -lt 0x008000 -and $end -gt 0x000000) { throw "REFUSED: Boot A (0x000000..0x007FFF) is protected!" }
+        if ($Offset -lt 0x160000 -and $end -gt 0x140000) { throw "REFUSED: PFILE (0x140000..0x15FFFF) is protected!" }
+
+        $sp = New-Object System.IO.Ports.SerialPort $Port, 460800, "None", 8, "One"
+        $sp.ReadTimeout = 5000
+        $sp.WriteTimeout = 5000
+        $sp.Open()
+        try {
+            Start-Sleep -Milliseconds 300
+            $null = $sp.ReadExisting()
+            $sp.Write("I")
+            $id = Read-LineByteWise $sp
+            Write-Output "Chip check: $id"
+            if ($id -notmatch "C84016") { throw "Unexpected JEDEC ID: $id" }
+
+            $sectors = [Math]::Ceiling($data.Length / 4096.0)
+            Write-Output ("Erasing {0} sectors (4 KB) starting at 0x{1:X6}..." -f $sectors, $Offset)
+            for ($s = 0; $s -lt $sectors; $s++) {
+                $addr = $Offset + ($s * 4096)
+                $hdr = [byte[]]@([byte][char]'E') + [BitConverter]::GetBytes([uint32]$addr)
+                $sp.Write($hdr, 0, 5)
+                $resp = Read-LineByteWise $sp
+                if ($resp -ne "OK") { throw "Erase failed at 0x$($addr.ToString('X6')): $resp" }
+            }
+
+            $pages = $data.Length / 256
+            Write-Output ("Programming & verifying {0} pages (256 B)..." -f $pages)
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            for ($p = 0; $p -lt $pages; $p++) {
+                $addr = $Offset + ($p * 256)
+                $pkt = New-Object byte[] (5 + 256)
+                $pkt[0] = [byte][char]'W'
+                [Array]::Copy([BitConverter]::GetBytes([uint32]$addr), 0, $pkt, 1, 4)
+                [Array]::Copy($data, $p * 256, $pkt, 5, 256)
+                $sp.Write($pkt, 0, $pkt.Length)
+                $resp = Read-LineByteWise $sp
+                if ($resp -ne "OK") { throw "Write/verify failed at 0x$($addr.ToString('X6')): $resp" }
+                if ((($p + 1) % 256) -eq 0) {
+                    Write-Output ("Progress: {0}/{1} pages ({2:N1} s)" -f ($p + 1), $pages, $sw.Elapsed.TotalSeconds)
+                }
+            }
+            Write-Output ("DONE: Programmed & verified {0:N0} bytes in {1:N1}s at 0x{2:X6}" -f $data.Length, $sw.Elapsed.TotalSeconds, $Offset)
+        } finally { $sp.Close() }
     }
 } finally {
     Pop-Location
